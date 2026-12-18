@@ -1,5 +1,28 @@
 # PV Flow + Garage Sun & Moon
 
+[Open the interactive demo](https://docter77.github.io/pv-garage-demo/)
+
+## December update: one sky, two views
+
+- **Morning shadows** returns to June 15, 06:00 UTC. The 3D garage and PV Flow
+  use the same sun direction and 18 module surfaces. Each panel icon darkens
+  from the bottom in proportion to shaded area, not the exact shadow shape.
+  **S** shows that percentage during daylight. The side bars compare simulated
+  power with the remaining potential, allowing for diffuse light.
+- **Time travel:** scrub up to 48 hours ahead in 15-minute steps. Expand the
+  garage for a PV forecast graph, time cursor and temperature. Return with
+  Reset or the clock. Seeking recomputes sample energy using the chosen weather.
+- **Night sky:** 522 catalog stars, eight line figures, improved twilight,
+  a phase-correct moon and clearer paths. Try **Garage at night**.
+- **Aircraft** and **Airports** in the 3D settings toggle synthetic green
+  aircraft, three-position trails and destination codes. Positions change
+  every 30 seconds; flights are hidden during time travel and annual preview.
+- Seasonal energy and forecast colors use an illustrative monthly profile:
+  zero is red, June is green at 30 kWh total or 15 kWh per side.
+- No flight API, credentials, real installation geometry or household history.
+
+## Earlier releases
+
 ### House Shadows (15 November 2026, revision328)
 
 Garage visuals now match revision328 of the reference dashboard:
@@ -101,16 +124,13 @@ automatically; their controls can pause them independently.
   simulated minutes. Pause or change the weather at any time.
 - Battery charge follows the simulated energy balance. See low and high charge
   levels, car charging, grid imports and exports throughout the day.
-- Weather changes preserve time and charge levels. At midnight, daily energy
+- At midnight, daily energy
   totals move to **Y** (yesterday); **STAT** opens the energy statistics.
 - An interactive 3D garage with camera flight, expanded view and planet controls.
 - Automatic weather changes every 20 seconds: sunshine, clouds, rain, heavy rain,
   snow, sleet, thunderstorms, fog, dusk, night and wind. Select any condition
-  manually to keep it. Rain has three intensities; rainy skies are denser than
-  partly cloudy skies. Cloudy has three cloud patches, Overcast six, and rain,
-  snow and thunderstorms nine; thunderstorm clouds are dark. Snow has 192 flakes
-  (96 in sleet). Heavy rain and thunderstorms show up to 144 rain streaks,
-  double the preceding version. Fog wisps stay static.
+  manually to keep it. The scene includes cloud layers, variable rain,
+  snow, sleet, overcast skies and static fog wisps.
 - A red-and-white 3D windsock shows five gust strengths and downwind direction,
   without flutter. Night darkens the garage and shows two warm light patches:
   between the front garage doors and beside the rear person door. Both patches
@@ -127,12 +147,11 @@ automatically; their controls can pause them independently.
   and an eclipse timeline.
 - Rise/set times, elevation, compass directions, day/night length and countdowns.
 
-The energy simulation clock and garage date/time are independent. The garage
-starts on today's date and displays times in UTC. The example location
-(52 degrees north, 13 degrees east) is **not the location of the house artwork**.
-Shadow end (**SE**) remains `--:--` because no site-specific shadow model is
-included. This is a visual demonstration, not a battery-management or engineering
-simulation.
+The energy and garage clocks are synchronized in UTC. The demo starts on
+June 15 of the current UTC year. The example location (52 degrees north,
+13 degrees east) is unrelated to the house artwork. **SE** estimates the end
+of full morning shade on the east roof in five-minute steps, where applicable.
+This is a visual demonstration, not a battery-management or engineering simulation.
 
 Weather presentation updated 12 November 2026. The effects reuse the existing
 render loop with a slightly denser cloud layer (19% higher opacity).

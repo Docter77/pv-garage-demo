@@ -11,7 +11,7 @@ const presets={
  twilight:{label:'Garage at dusk / warm lamps',energy:'cloud',sun:.1,condition:'partlycloudy',lighting:'twilight',rain:false,wind:{speed:3,gust:5,from:130}},
  night:{label:'Garage at night / warm lamps',energy:'overcast',sun:0,condition:'clear-night',lighting:'night',rain:false,wind:{speed:2,gust:3,from:90}},
  wind:{label:'Sunny / windy',energy:'sun',sun:.85,condition:'sunny',rain:false,wind:{speed:24,gust:38,from:290}},
- overcast:{label:'Overcast / light breeze',energy:'overcast',sun:.08,condition:'cloudy',rain:false,wind:{speed:7,gust:10,from:180}}
+ overcast:{label:'Overcast / light breeze',energy:'overcast',sun:.08,condition:'overcast',rain:false,wind:{speed:7,gust:10,from:180}}
 };
 export function demoWeather(selection,tick=0){
  const key=selection==='auto'?cycle[Math.floor(tick/10)%cycle.length]:selection;
