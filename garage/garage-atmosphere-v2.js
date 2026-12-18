@@ -1,5 +1,7 @@
 import * as THREE from './three-r180.module.min.js';
-import { STAR_CATALOG, STAR_EDGES, starPositions, visibleStarEdges } from './garage-stars-v1.js';
+import { twilightWeatherWeight } from './garage-twilight-v1.js';
+import { garageDaylight } from './garage-daylight-v2.js';
+import { EXPANDED_STAR_CATALOG as STAR_CATALOG, EXPANDED_STAR_EDGES as STAR_EDGES, starPositions, visibleStarEdges } from './garage-stars-v2.js';
 
 export class GarageAtmosphere {
   constructor(scene, ambient) {
@@ -99,7 +101,7 @@ export class GarageAtmosphere {
     const minute=Number.isFinite(time)?Math.floor(time/60000):NaN,cacheKey=`${minute}/${latitude}/${longitude}`;
     if(cacheKey===this.starKey)return this.starValid;
     this.starKey=cacheKey;
-    const positions=starPositions(minute*60000,latitude,longitude);
+    const positions=starPositions(minute*60000,latitude,longitude,true);
     this.starValid=!!positions;
     if(!positions){this.stars.geometry.setDrawRange(0,0);this.starLines.geometry.setDrawRange(0,0);return false;}
     const points=this.stars.geometry.attributes.position,sizes=this.stars.geometry.attributes.starSize;
@@ -110,7 +112,7 @@ export class GarageAtmosphere {
       sizes.setX(count,THREE.MathUtils.clamp(3.3-STAR_CATALOG[i][4]*.4,1.8,3.6));count++;
     });
     points.needsUpdate=true;sizes.needsUpdate=true;this.stars.geometry.setDrawRange(0,count);
-    const edges=visibleStarEdges(positions),lines=this.starLines.geometry.attributes.position;
+    const edges=visibleStarEdges(positions,true),lines=this.starLines.geometry.attributes.position;
     edges.forEach((v,i)=>{lines.array[i]=v*85;});lines.needsUpdate=true;
     this.starLines.geometry.setDrawRange(0,edges.length/3);
     return true;
@@ -118,10 +120,10 @@ export class GarageAtmosphere {
 
   frame(data, live, seconds, elevation, key, sky) {
     const active=live&&Number.isFinite(elevation);
-    const day=active?THREE.MathUtils.smoothstep(elevation,-6,6):1;
-    const dusk=active?Math.sin(day*Math.PI):0;
-    const clear=live && ['clear-night','sunny'].includes(data?.condition) && !data?.rain && !data?.fog;
-    let stars=active&&clear?1-THREE.MathUtils.smoothstep(elevation,-6,-4):0;
+    const day=active?garageDaylight(elevation):1;
+    const dusk=active&&elevation>-6&&elevation<6?Math.sin(THREE.MathUtils.smoothstep(elevation,-6,6)*Math.PI)*twilightWeatherWeight(data):0;
+    // Draw the night sky behind the existing cloud and mist layers in any weather.
+    let stars=active?1-THREE.MathUtils.smoothstep(elevation,-6,-4):0;
     if(stars>.005&&!this.updateStars(sky))stars=0;
     this.stars.visible=stars>.005;this.stars.material.uniforms.amount.value=stars;
     this.starLines.visible=this.stars.visible&&this.starLines.geometry.drawRange.count>0;
@@ -131,7 +133,7 @@ export class GarageAtmosphere {
     this.ambient.color.copy(this.nightSky).lerp(this.baseSky,day).lerp(this.twilight,dusk*.38);
     this.ambient.groundColor.copy(this.nightGround).lerp(this.baseGround,day);
     if(active){key.intensity*=.06+.94*day;key.color.lerp(this.twilight,dusk*.8);}
-    const lamp=active?1-THREE.MathUtils.smoothstep(elevation,-4,2):0;
+    const lamp=active?1-day:0;
     this.lamps.visible=lamp>.005;
     this.washes.material.uniforms.amount.value=lamp;
     this.mist.visible=!!(live&&data?.fog===true);

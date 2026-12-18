@@ -43,7 +43,7 @@ export class SolarYearPreview {
 
   request(data = this.view.data) {
     const selected = LOCATIONS.find(location => location.id === this.locationId);
-    const location = selected?.id === 'home' ? data?.homeLocation || data?.solarYear : selected;
+    const location = selected?.id === 'home' ? data?.homeLocation || data?.solarYear : selected?.id === 'actual' ? data?.solarYear : selected;
     if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude) || !Number.isFinite(data.now)) return null;
     try {
       const parts = Object.fromEntries(new Intl.DateTimeFormat('en', { timeZone:location.timeZone,

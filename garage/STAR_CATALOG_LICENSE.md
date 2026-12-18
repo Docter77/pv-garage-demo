@@ -15,3 +15,9 @@ The line figures are simple manually specified connections: Big Dipper
 (an asterism in Ursa Major), Cassiopeia, Orion, and Cygnus. These are not
 official IAU boundaries. Other code and assets retain their existing licenses.
 Astronomy Engine 2.1.19, already bundled with this card, is MIT licensed.
+
+
+The companion garage-star-catalog-expanded-v1.js is a further modified
+subset of the same HYG v4.1 source, extending the selection to magnitude 4
+and including additional figure vertices. It is also under CC BY-SA 4.0.
+Additional figures: Little Dipper, Great Square of Pegasus, Cepheus and Aquila.

@@ -1,13 +1,14 @@
 import * as THREE from './three-r180.module.min.js';
+import { garageDaylight } from './garage-daylight-v2.js';
 
 export function garageSky(condition) {
   const storm=condition==='lightning'||condition==='lightning-rainy';
   const snow=condition==='snowy'||condition==='snowy-rainy';
   const clouds=storm?1.5:condition==='pouring'?1.5:condition==='rainy'?1.35:
-    condition==='cloudy'?1.2:condition==='partlycloudy'?.45:
+    condition==='overcast'?1.6:condition==='cloudy'?1.2:condition==='partlycloudy'?.45:
     ['snowy','snowy-rainy','hail'].includes(condition)?1.35:condition==='windy-variant'?.8:0;
   const wet=storm||snow||['rainy','pouring','hail'].includes(condition);
-  return {storm,snow,clouds,cloudCount:wet?9:clouds>=1.2?6:3,mixed:condition==='snowy-rainy'};
+  return {storm,snow,clouds,cloudCount:wet||condition==='overcast'?9:clouds>=1.2?6:3,mixed:condition==='snowy-rainy'};
 }
 
 export class GarageSkyWeather {
@@ -25,17 +26,18 @@ export class GarageSkyWeather {
     cloudGeometry.setAttribute('center',new THREE.Float32BufferAttribute(centers,3));
     cloudGeometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));cloudGeometry.setIndex(indices);
     this.clouds=new THREE.Mesh(cloudGeometry,new THREE.ShaderMaterial({transparent:true,depthWrite:false,
-      uniforms:{coverage:{value:0},brightness:{value:1},storm:{value:0}},
+      uniforms:{coverage:{value:0},brightness:{value:1},storm:{value:0},whiten:{value:0}},
       vertexShader:`attribute vec3 center;varying vec2 vUv;void main(){vUv=uv;
         vec4 p=modelViewMatrix*vec4(center,1.0);p.xy+=position.xy;gl_Position=projectionMatrix*p;}`,
-      fragmentShader:`uniform float coverage;uniform float brightness;uniform float storm;varying vec2 vUv;
+      fragmentShader:`uniform float coverage;uniform float brightness;uniform float storm;uniform float whiten;varying vec2 vUv;
         void main(){vec2 p=vUv;float puff=0.0;
         puff=max(puff,exp(-dot((p-vec2(.26,.45))*vec2(6.,4.),(p-vec2(.26,.45))*vec2(6.,4.))));
         puff=max(puff,exp(-dot((p-vec2(.49,.61))*vec2(5.,3.7),(p-vec2(.49,.61))*vec2(5.,3.7))));
         puff=max(puff,exp(-dot((p-vec2(.73,.46))*vec2(6.,4.4),(p-vec2(.73,.46))*vec2(6.,4.4))));
         float texture=.9+.1*sin(p.x*23.+sin(p.y*19.))*sin(p.y*16.);
         float a=smoothstep(.12,.6,puff)*texture*coverage*.62;
-        vec3 shade=mix(vec3(.43,.48,.52),vec3(.88,.9,.91),p.y)*brightness*(1.-storm*.65);
+        vec3 shade=mix(vec3(.43,.48,.52),vec3(.88,.9,.91),p.y);
+        shade=mix(shade,vec3(.96,.97,.98),whiten)*brightness*(1.-storm*.65);
         gl_FragColor=vec4(shade,a);}`
     }));
     this.clouds.frustumCulled=false;this.clouds.name='garage-cloud-layer';this.clouds.visible=false;scene.add(this.clouds);
@@ -57,16 +59,18 @@ export class GarageSkyWeather {
   }
   place(model) {
     const roof=model.wallHeight+model.width/2*Math.tan(model.pitch*Math.PI/180);
-    this.clouds.position.y=roof+3.5;this.bolt.position.set(3,roof+1,-5);
+    this.clouds.position.y=roof+6.5;this.bolt.position.set(3,roof+1,-5);
   }
   frame(data,live,seconds,elevation,key,lightning) {
     const state=garageSky(data?.condition);
+    const cover=data?.cloudCondition?garageSky(data.cloudCondition):state;
     const sun=Number.isFinite(data?.sun)?data.sun:null;
-    this.clouds.visible=!!(live&&state.clouds);
-    this.clouds.geometry.setDrawRange(0,state.cloudCount*6);
-    this.clouds.material.uniforms.coverage.value=state.clouds*(1-(sun??0)*.6);
-    this.clouds.material.uniforms.brightness.value=THREE.MathUtils.lerp(.32,1,Number.isFinite(elevation)?THREE.MathUtils.smoothstep(elevation,-6,6):1);
+    this.clouds.visible=!!(live&&cover.clouds);
+    this.clouds.geometry.setDrawRange(0,cover.cloudCount*6);
+    this.clouds.material.uniforms.coverage.value=cover.clouds*(data?.cloudCondition?1:1-(sun??0)*.6);
+    this.clouds.material.uniforms.brightness.value=THREE.MathUtils.lerp(.32,1,Number.isFinite(elevation)?garageDaylight(elevation):1);
     this.clouds.material.uniforms.storm.value=state.storm?1:0;
+    this.clouds.material.uniforms.whiten.value=['partlycloudy','cloudy'].includes(data?.cloudCondition||data?.condition)?.25:0;
     // Measured local sunlight wins over the reported weather condition.
     if(live&&sun===null)key.intensity*=1-state.clouds*.4;
     if(live)this.elapsed+=seconds;

@@ -1,6 +1,6 @@
 import * as THREE from './three-r180.module.min.js';
-import { GarageAtmosphere } from './garage-atmosphere-v2.js?v=20261115a';
-import { GarageSkyWeather, garageSky } from './garage-sky-weather-v2.js?v=20261115a';
+import { GarageAtmosphere } from './garage-atmosphere-v2.js?v=20261218a';
+import { GarageSkyWeather, garageSky } from './garage-sky-weather-v2.js?v=20261218a';
 
 export class GarageWeather {
   constructor(scene, light, ambient) {
@@ -124,8 +124,8 @@ export class GarageWeather {
     this.rain.visible = !!(live && data?.rain && (!sky.snow || sky.mixed));
     this.fog.density = live && data?.fog === true ? .025 : 0;
     const level = [1,2,3].includes(data?.rainLevel) ? data.rainLevel : 1;
-    const dense = level === 3 || data?.condition === 'pouring' || sky.storm;
-    const rainCount = [0,16,32,48][level] * (dense ? 6 : 1);
+    const dense = data?.condition === 'pouring' || sky.storm;
+    const rainCount = dense ? 288 : [0,32,64,128][level];
     if (rainCount !== this.rainCount) {
       this.rainCount = rainCount;
       this.rainLevel = level;

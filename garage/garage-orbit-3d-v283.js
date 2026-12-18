@@ -1,6 +1,10 @@
 import * as THREE from './three-r180.module.min.js';
 import { makeShadowReceiver, projectHouseShadow } from './garage-surface-shadow-v1.js';
-import { GarageWeather } from './garage-weather-v9.js?v=20261115a';
+import { ESTIMATED_NEIGHBORS } from './garage-pv-shade-v1.js';
+import { GarageWeather } from './garage-weather-v9.js?v=20261218a';
+import { GarageAircraftLayer } from './garage-aircraft-v3.js';
+import { twilightWeatherWeight } from './garage-twilight-v3.js';
+import { garageDaylight } from './garage-daylight-v2.js';
 import { holdGarageBackground } from '../garage-render-pause.js?v=1';
 import { OrbitControls } from './OrbitControls-r180.js';
 import { Line2 } from './Line2-r180.js';
@@ -9,7 +13,7 @@ import { LineMaterial } from './LineMaterial-r180.js';
 import { GarageFrameMetrics } from './garage-frame-metrics-v1.js';
 import { GarageUpdateTrace } from './garage-update-trace-v1.js';
 import { GaragePaintTest, findPaintTestCards } from './garage-layer-test-v2.js';
-import { SolarYearPreview } from './garage-solar-year-v282.js';
+import { SolarYearPreview } from './garage-solar-year-v282.js?v=20261218a';
 
 const RAD = Math.PI / 180;
 const RADIUS = 11;
@@ -22,7 +26,7 @@ const SKY_MARKER_DIAMETER = 1.15;
 const SKY_MARKER_MIN_PIXELS = 20;
 const MOON_MARKER_SCALE = 0.8;
 // Private neighborhood geometry is deliberately absent from this demo fork.
-const ESTIMATED_NEIGHBORS = [];
+
 const PLANETS = [['mercury', 'Me', 'Mercury'], ['venus', 'Ve', 'Venus'], ['mars', 'Ma', 'Mars'], ['jupiter', 'Ju', 'Jupiter']];
 
 // East = +X, up = +Y, north = -Z. Azimuth is clockwise from north.
@@ -31,13 +35,13 @@ export function skyVector(azimuth, elevation, radius = RADIUS) {
   return new THREE.Vector3(radius * Math.cos(e) * Math.sin(a), radius * Math.sin(e), -radius * Math.cos(e) * Math.cos(a));
 }
 
-function release(group, retainedTexture) {
+function release(group) {
   group.traverse(object => {
     if (object.isInstancedMesh) object.dispose();
     object.geometry?.dispose();
     const materials = Array.isArray(object.material) ? object.material : [object.material];
     for (const material of materials) {
-      if (material?.map !== retainedTexture) material?.map?.dispose();
+      material?.map?.dispose();
       material?.dispose();
     }
   });
@@ -81,6 +85,13 @@ export class GarageOrbit3D {
       .options-dialog .tools{position:static;width:100%;gap:6px;grid-template-columns:repeat(3,minmax(0,1fr))}
       .options-dialog :is(.play-view,.expand-view,.options-view){display:none}
       .tools .planet-choice,.tools .horizon-toggle{display:none}
+      .weather-choice{display:none;grid-column:1 / -1;order:9;font:12px Arial;align-items:center;gap:4px}
+      :is(.expanded-dialog,.options-dialog) .weather-choice{display:flex}
+      .expanded-dialog .weather-choice{box-sizing:border-box;background:#101820ed;border-radius:3px;padding:2px}
+      .aircraft-choice{min-width:0;min-height:20px}
+      .aircraft-choice input{flex:none;margin:0 2px 0 0}
+      .aircraft-choice span{min-width:0;overflow-wrap:anywhere}
+      .aircraft-choice:has(input:disabled){opacity:.5}
       .expanded-dialog .tools .planet-choice,.expanded-dialog .tools .horizon-toggle{display:block}
       .tools .planet-choice{font-size:10px;font-weight:700}
       button{width:28px;height:28px;border:1px solid #53616c;border-radius:4px;color:#e7edf0;background:#142029;cursor:pointer;font:18px Arial;touch-action:manipulation}
@@ -90,7 +101,7 @@ export class GarageOrbit3D {
       .expand-view svg,.close-expanded svg{display:block;width:18px;height:18px;margin:auto}
       .expanded-dialog{box-sizing:border-box;width:min(1100px,calc(100vw - 24px));height:min(800px,90dvh);max-width:none;max-height:none;padding:0;border:1px solid #53616c;border-radius:8px;background:#101820;color:#e7edf0;overflow:hidden}
       .expanded-dialog::backdrop{background:rgba(0,0,0,.72)}
-      .expanded-layout{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;font-family:Arial,Helvetica,sans-serif}
+      .expanded-layout{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;font-family:Arial,Helvetica,sans-serif}
       .expanded-header{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid #324451}
       .expanded-header h2{font-size:16px;font-weight:600;margin:0}
       .close-expanded{width:32px;height:32px}
@@ -126,10 +137,137 @@ export class GarageOrbit3D {
       .frame-metrics{position:absolute;left:8px;bottom:8px;box-sizing:border-box;max-width:calc(100% - 16px);max-height:calc(100% - 16px);overflow:auto;overscroll-behavior:contain;padding:6px 8px;border:1px solid #53616c;border-radius:4px;background:rgba(16,24,32,.94);color:#e7edf0;font:11px/1.4 monospace;white-space:pre-wrap;pointer-events:auto;z-index:2}
       .error{position:absolute;inset:0;display:grid;place-content:center;color:#fff;background:#101820;font:12px Arial;text-align:center;padding:20px}
       [hidden]{display:none!important}
-    </style><div class="tools"><button class="reset-view" title="Reset view" aria-label="Reset view">&#8634;</button><button class="planet-toggle" title="Show planet paths" aria-label="Show planet paths" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="5"/><ellipse cx="12" cy="12" rx="11" ry="3" transform="rotate(-30 12 12)"/></svg></button><button class="expand-view" title="Open expanded view" aria-label="Open expanded view"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 3H3v6M15 3h6v6M3 15v6h6M21 15v6h-6"/></svg></button></div>
+
+      .expanded-dialog{width:min(1240px,98vw);height:min(885px,96dvh);border-color:#355361;border-radius:12px;background:#0d1820}
+      .expanded-header{padding:5px 12px}
+      .expanded-header h2{font-size:15px;letter-spacing:.3px}
+      .expanded-body{grid-template-columns:minmax(0,1fr) clamp(198px,20vw,235px);grid-template-rows:minmax(0,1fr);min-width:0}
+      .gx-main{display:flex;flex-direction:column;min-height:0;min-width:0}
+      .expanded-scene{flex:1}
+      .gx-rail{display:flex;flex-direction:column;gap:14px;min-height:0;border-left:1px solid #2d4450;overflow:auto;padding:12px;background:#11202a;scrollbar-width:thin}
+      .gx-rail section:last-child{margin-top:auto}
+      .gx-rail h3{margin:0 0 9px;color:#75d8f8;font:600 11px/1.1 Arial;letter-spacing:1.2px;text-transform:uppercase}
+      .expanded-dialog .gx-controls .tools{position:static;width:100%;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+      .gx-controls .tools .year-location{order:-1}
+      .gx-controls .tools :is(.year-location,.flight-mode,.house-mode){font-size:12px;padding:0 5px}
+      .expanded-dialog .gx-controls .tools :is(button,select){height:29px;border:1px solid #345463;border-radius:6px;background:#162d39}
+      .expanded-dialog .gx-controls .tools button[aria-pressed=true]{border-color:#30d3fa;background:#164150}
+      .expanded-dialog .gx-controls .weather-choice{min-height:19px;padding:0;background:transparent;accent-color:#42ceee}
+      .gx-rail .expanded-times{padding:0;grid-template-columns:1fr;gap:7px}
+      .gx-rail .expanded-times li{flex-direction:row;align-items:center;justify-content:space-between;gap:2px}
+      .gx-rail .expanded-times li:nth-child(5){border-top:1px solid #2b414c;padding-top:7px}
+      .gx-rail .expanded-time-label{font-size:0;color:#c2d5dd}
+      .gx-rail .expanded-time-label:after{content:attr(data-caption);font:12px Arial}
+      .gx-rail .expanded-time{font-size:16px}
+      .expanded-metrics{padding:10px 14px;gap:6px}
+      .expanded-metric-label{margin-bottom:5px;font-size:12px}
+      .expanded-number{font-size:clamp(13px,1.65vw,20px)}
+      .expanded-direction{font-size:13px}
+      .gx-travel{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:clamp(10px,2vw,28px);align-items:center;padding:11px 16px 9px;border-bottom:1px solid #29424e;background:linear-gradient(115deg,#112837,#0d1b25 60%,#122938);font:12px Arial;color:#b9d1db}
+      .expanded-body:has(.year-running) .gx-travel{display:none}
+      .gx-travel strong{font:700 clamp(17px,2.4vw,30px)/1.2 DSEG7PV,monospace}
+      .gx-now{border:none;background:none;width:auto;height:auto;padding:0;color:#ffd077;text-align:left}
+      .gx-now:disabled{color:#eafaff;cursor:default}
+      .gx-temp{color:#5ce4e0;text-align:right;font-size:14px;white-space:nowrap;min-width:6.8em}
+      .gx-travel small{display:block;color:#9eb8c6;font:12px Arial;margin-top:5px}
+      .gx-now:not(:disabled) small{color:#ffd077}
+      .gx-forecast{min-width:0}
+      .gx-pv,.gx-scale{display:flex;align-items:baseline;justify-content:space-between;font-variant-numeric:tabular-nums}
+      .gx-pv span{color:#ffcb6e;font-weight:bold}
+      .gx-pv b{font-weight:400}
+      .gx-plot{position:relative;height:45px;margin:6px 7px 0;border-bottom:1px solid #35505e;background:linear-gradient(90deg,#96cde225 1px,transparent 1px) 0 0/25% 100%}
+      .gx-plot svg{width:100%;height:100%;display:block;overflow:visible}
+      .gx-plot i{position:absolute;transform:translate(-50%,-50%);border-radius:50%;width:7px;height:7px;background:#fff0aa;box-shadow:0 0 8px #f6a82f}
+      .expanded-layout:has(.year-running) .gx-slider{display:none}
+      .gx-slider{display:block;justify-self:center;box-sizing:border-box;min-width:0;width:calc(100% - 28px);height:30px;padding:0;margin:0;cursor:pointer;appearance:none;-webkit-appearance:none;background:transparent;touch-action:none}
+      .gx-slider:focus-visible{outline:1px solid #42d8fa;border-radius:6px;outline-offset:-1px}
+      .gx-slider::-webkit-slider-runnable-track{height:3px;border-radius:4px;background:linear-gradient(to right,#42d8fa var(--pos),#395464 var(--pos))}
+      .gx-slider::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border:2px solid #b1f8ff;background:#24c7e9;border-radius:50%;margin-top:-5.5px}
+      .gx-slider::-moz-range-track{height:3px;background:linear-gradient(to right,#42d8fa var(--pos),#395464 var(--pos))}
+      .gx-slider::-moz-range-thumb{width:12px;height:12px;border:1px solid #b1f8ff;border-radius:50%;background:#24c7e9}
+      .gx-scale{font-size:10px;color:#9bb8c8;margin-top:5px}
+      @media(max-height:760px),(max-width:900px){
+        .gx-rail{gap:9px;padding:8px 10px}
+        .gx-rail h3{margin-bottom:6px}
+        .expanded-dialog .gx-controls .tools{gap:3px}
+        .expanded-dialog .gx-controls .tools :is(button,select){height:25px}
+        .gx-rail .expanded-times{gap:5px}
+        .gx-rail .expanded-time{font-size:14px}
+        .gx-travel{padding:8px 12px}
+        .gx-temp{min-width:5.4em}
+        .expanded-metric-value{gap:1px}
+      }
+      @media(max-width:700px) and (orientation:portrait){
+        .expanded-body{grid-template-columns:100%;grid-template-rows:minmax(235px,1fr) auto;overflow:auto}
+        .gx-rail{border:0;border-top:1px solid #29424e;display:grid;grid-template-columns:1fr 1fr;gap:14px;max-height:34dvh}
+        .gx-rail section:last-child{margin-top:0}
+        .gx-rail .expanded-times{gap:10px}
+        .gx-rail .expanded-time-label:after{font-size:11px}
+        .gx-rail .expanded-time{font-size:13px}
+        .expanded-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+      }
+      @media(max-width:750px){
+        .gx-travel{gap:8px;padding:7px 8px;font-size:11px}
+        .gx-travel small{font-size:10px}
+        .gx-temp{min-width:0;font-size:10px}
+        .gx-pv{flex-wrap:wrap;font-size:10px;gap:3px}
+        .gx-scale span:nth-child(even){display:none}
+        .expanded-metrics{padding:6px 8px}
+        .expanded-metric-label{font-size:10px}
+        .expanded-direction{font-size:10px}
+      }
+
+      @media(max-height:650px) and (orientation:landscape),(max-width:700px) and (orientation:portrait){
+        .gx-rail{gap:9px}
+        .gx-controls .tools .weather-choice:not(.lightning-choice,.aircraft-choice){grid-column:1 / span 2}
+        .gx-controls .tools .weather-choice{grid-column:span 2;font-size:11px;gap:2px}
+        .gx-controls .tools .weather-choice input{margin:0 2px}
+        .gx-rail .expanded-times{gap:4px}
+        .gx-rail .expanded-times li:nth-child(5){padding-top:4px}
+        .gx-rail .expanded-time-label:after{font-size:11px}
+        .expanded-metrics{padding-block:6px}
+      }
+      @media(max-width:700px) and (orientation:portrait){
+        .gx-rail .expanded-times{gap:8px}
+        .gx-rail section:last-child{margin:0}
+        .expanded-body{grid-template-rows:minmax(210px,1fr) auto}
+      }
+      @media(max-width:375px){
+        .gx-rail{padding-inline:6px;gap:7px}
+        .gx-rail .expanded-time-label:after{font-size:10px}
+        .gx-rail .expanded-time{font-size:12px}
+        .gx-controls .tools .weather-choice{font-size:10px}
+      }
+      .expanded-layout:not(.eclipse-calendar-running) .expanded-metrics{padding-bottom:0}
+      @media(max-height:650px){.gx-slider{height:24px}}
+    </style><div class="tools"><button class="reset-view" title="Reset view" aria-label="Reset view">&#8634;</button><button class="planet-toggle" title="Show planet paths" aria-label="Show planet paths" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="5"/><ellipse cx="12" cy="12" rx="11" ry="3" transform="rotate(-30 12 12)"/></svg></button><button class="expand-view" title="Expand view" aria-label="Expand view"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 3H3v6M15 3h6v6M3 15v6h6M21 15v6h-6"/></svg></button></div>
     <svg class="shadow-marker" hidden role="img"><title></title><line stroke="#101820" stroke-width="6" stroke-linecap="round"/><line class="shadow-color" stroke-width="4" stroke-linecap="round"/></svg>
     <div class="error" hidden></div>
-    <dialog class="expanded-dialog" aria-labelledby="garage-expanded-title"><div class="expanded-layout"><header class="expanded-header"><h2 id="garage-expanded-title">Garage</h2><button class="close-expanded" aria-label="Close expanded view" title="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header><div class="expanded-body"><div class="expanded-scene"></div><ul class="expanded-times"></ul></div><div class="expanded-metrics"></div></div></dialog>`;
+    <dialog class="expanded-dialog" aria-labelledby="garage-expanded-title"><div class="expanded-layout"><header class="expanded-header"><h2 id="garage-expanded-title">Garage</h2><button class="close-expanded" aria-label="Close expanded view" title="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header><div class="expanded-body"><div class="gx-main">
+      <div class="gx-travel">
+        <button class="gx-now" type="button" title="Return to start"><strong></strong><small></small></button>
+        <div class="gx-forecast">
+          <div class="gx-pv"><span></span><b></b></div>
+          <div class="gx-plot">
+            <svg viewBox="0 0 192 100" preserveAspectRatio="none" aria-hidden="true">
+              <defs><linearGradient id="gx-gold" x2="0" y2="1"><stop stop-color="#ffbf51" stop-opacity=".48"/><stop offset="1" stop-color="#ff9935" stop-opacity=".035"/></linearGradient></defs>
+              <path class="gx-fill" fill="url(#gx-gold)"/><path class="gx-line" fill="none" stroke="#ffc658" stroke-width="1.8" vector-effect="non-scaling-stroke"/>
+              <path class="gx-cursor" stroke="#60e9ff" stroke-width="1" vector-effect="non-scaling-stroke"/>
+            </svg>
+            <i></i>
+          </div>
+          <div class="gx-scale" aria-hidden="true"><span>Start</span><span>+12 h</span><span>+24 h</span><span>+36 h</span><span>+48 h</span></div>
+        </div>
+        <div class="gx-temp"><div><strong></strong> °C</div><small></small></div>
+      </div>
+      <div class="expanded-scene"></div>
+    </div>
+    <aside class="gx-rail">
+      <section><h3>Settings</h3><div class="gx-controls"></div></section>
+      <section><h3>Sun &amp; Moon</h3><ul class="expanded-times"></ul></section>
+    </aside></div><div class="expanded-metrics"></div>
+      <input class="gx-slider" aria-label="3D time travel · next 48 hours" type="range" min="0" max="192" step="1" value="0">
+    </div></dialog>`;
     this.active = true;
     this.optionsDialog = document.createElement('dialog');
     this.optionsDialog.className = 'options-dialog';
@@ -161,7 +299,7 @@ export class GarageOrbit3D {
     this.lightningEnabled = true;
     try { this.lightningEnabled = localStorage.getItem('pvGarageDemoRich.lightning') !== 'false'; } catch (_) {}
     const lightningLabel = document.createElement('label');
-    lightningLabel.style.cssText = 'display:block;margin-top:10px';
+    lightningLabel.className = 'weather-choice lightning-choice';
     lightningLabel.innerHTML = '<input type="checkbox" class="lightning-choice"> Lightning';
     const lightningChoice = lightningLabel.querySelector('input');
     lightningChoice.checked = this.lightningEnabled;
@@ -172,7 +310,28 @@ export class GarageOrbit3D {
       try { localStorage.setItem('pvGarageDemoRich.lightning', String(this.lightningEnabled)); } catch (_) {}
       this.requestRender();
     };
-    this.optionsDialog.append(lightningLabel);
+    tools.append(lightningLabel);
+    this.aircraftEnabled = true;
+    this.aircraftDestinationsEnabled = true;
+    for (const [key, property, text, title] of [
+      ['aircraft','aircraftEnabled','Aircraft','Show aircraft and their trails'],
+      ['aircraftDestinations','aircraftDestinationsEnabled','Airports','Show destination airports']
+    ]) {
+      const choice = document.createElement('label');
+      choice.className = 'weather-choice aircraft-choice';choice.title = title;
+      const input = document.createElement('input');input.type = 'checkbox';input.dataset.aircraftSetting = key;
+      input.setAttribute('aria-label', key === 'aircraft' ? 'Aircraft' : 'Destination airports');
+      try { this[property] = localStorage.getItem('pvGarageDemoRich.'+key) !== 'false'; } catch (_) {}
+      input.checked = this[property];
+      input.onchange = () => {
+        this[property] = input.checked;
+        try { localStorage.setItem('pvGarageDemoRich.'+key,String(input.checked)); } catch (_) {}
+        this.syncAircraftOptions();this.applyAircraftVisibility();this.requestRender();
+      };
+      const label = document.createElement('span');label.textContent = text;
+      choice.append(input,label);tools.append(choice);
+    }
+    this.syncAircraftOptions();
     const houseMode = document.createElement('select');
     houseMode.className = 'house-mode';
     houseMode.title = 'Nearby buildings: Auto shows possible obstructions near the sun or moon, with a five-minute margin (estimated geometry)';
@@ -184,6 +343,7 @@ export class GarageOrbit3D {
     houseMode.value = this.houseMode;
     houseMode.onchange = () => {
       this.houseMode = houseMode.value;
+      this.onHouseMode?.();
       try { localStorage.setItem('pvGarageDemoRich.houseMode', this.houseMode); } catch (_) {}
       this.refreshNeighborhood();
       this.requestRender();
@@ -248,6 +408,11 @@ export class GarageOrbit3D {
     });
     this.expandedDialog.addEventListener('close', () => this.restoreCompact());
     this.scene = new THREE.Scene();
+    this.aircraft = new GarageAircraftLayer(this.scene, () => { this.applyAircraftVisibility();this.requestRender(); });
+    this.aircraftCredit = document.createElement('span');
+    this.aircraftCredit.textContent = 'Simulated flights';
+    this.aircraftCredit.style.cssText = 'position:absolute;right:6px;bottom:3px;color:#83b49c;font:9px Arial;z-index:1';
+    this.root.append(this.aircraftCredit);
     this.scene.background = new THREE.Color(0x101820);
     this.daySkyTint = new THREE.Color();
     this.skyFloorPoint = new THREE.Vector3();
@@ -255,19 +420,37 @@ export class GarageOrbit3D {
     skyGeometry.setAttribute('position',new THREE.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
     this.daySky = new THREE.Mesh(skyGeometry,new THREE.ShaderMaterial({
       depthTest:false,depthWrite:false,toneMapped:false,
-      uniforms:{base:{value:this.scene.background.clone()},tint:{value:this.scene.background.clone()},zenith:{value:this.scene.background.clone()},floorY:{value:-1},dusk:{value:0},warm:{value:new THREE.Color(0x995b60)},green:{value:0},greenTint:{value:new THREE.Color(0x2b5742)}},
+      uniforms:{base:{value:this.scene.background.clone()},tint:{value:this.scene.background.clone()},zenith:{value:this.scene.background.clone()},floorY:{value:-1},duskFloorY:{value:-1},dusk:{value:0},warm:{value:new THREE.Color(0x995b60)},green:{value:0},greenTint:{value:new THREE.Color(0x2b5742)},overcast:{value:0}},
       vertexShader:'varying float screenY;void main(){screenY=position.y;gl_Position=vec4(position.xy,1.0,1.0);}',
-      fragmentShader:`uniform vec3 base;uniform vec3 tint;uniform vec3 zenith;uniform float floorY;uniform float dusk;uniform vec3 warm;uniform float green;uniform vec3 greenTint;varying float screenY;
+      fragmentShader:`uniform vec3 base;uniform vec3 tint;uniform vec3 zenith;uniform float floorY;uniform float duskFloorY;uniform float dusk;uniform vec3 warm;uniform float green;uniform vec3 greenTint;uniform float overcast;varying float screenY;
         void main(){float height=smoothstep(floorY+.22,max(floorY+.23,1.0),screenY);
         vec3 sky=mix(tint,zenith,height);
+        sky=mix(sky,mix(tint,zenith,.55)*(.97+.03*sin(screenY*8.)),overcast);
         sky=mix(sky,greenTint,green*(1.0-smoothstep(.08,.48,height)));
-        sky=mix(sky,warm,dusk*(1.0-smoothstep(.05,.45,height)));
+        float duskHeight=smoothstep(duskFloorY+.22,max(duskFloorY+.23,1.0),screenY);
+        sky=mix(sky,warm,dusk*(1.0-smoothstep(.05,.45,duskHeight)));
         gl_FragColor=vec4(mix(base,sky,smoothstep(floorY,floorY+.22,screenY)),1.0);
         #include <colorspace_fragment>
         }`
     }));
     this.daySky.name='garage-subtle-sky';this.daySky.frustumCulled=false;
     this.daySky.renderOrder=-10000;this.daySky.visible=false;this.scene.add(this.daySky);
+    this.groundDayColor = new THREE.Color(0x2b5742);
+    this.groundSurface = new THREE.Mesh(new THREE.PlaneGeometry(320,320),new THREE.ShaderMaterial({
+      transparent:true,depthWrite:false,toneMapped:false,
+      uniforms:{color:{value:new THREE.Color(0x101c18)}},
+      vertexShader:`varying vec2 groundXZ;void main(){vec4 world=modelMatrix*vec4(position,1.0);
+        groundXZ=world.xz;gl_Position=projectionMatrix*viewMatrix*world;}`,
+      fragmentShader:`uniform vec3 color;varying vec2 groundXZ;void main(){
+        float fade=1.0-smoothstep(12.0,30.0,length(groundXZ));
+        gl_FragColor=vec4(color,.85*fade);
+        #include <colorspace_fragment>
+        }`
+    }));
+    // Background surface: preserve below-horizon markers and exclude it from building bounds.
+    this.groundSurface.name='garage-green-ground';this.groundSurface.rotation.x=-Math.PI/2;
+    this.groundSurface.position.y=-.13;this.groundSurface.renderOrder=-100;
+    this.groundSurface.visible=false;this.scene.add(this.groundSurface);
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
     try {
       this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, stencil: true, powerPreference: 'low-power' });
@@ -348,7 +531,7 @@ export class GarageOrbit3D {
         if (document.visibilityState === 'hidden') {
           clearTimeout(this.renderRetry); this.renderRetry = 0;
           this.annualPreview?.suspend();
-          this.paintTest?.stop('Cancelled: Ansicht verborgen');
+          this.paintTest?.stop('Cancelled: View hidden');
           cancelAnimationFrame(this.frame); this.frame = 0;
         } else { this.annualPreview?.resume(); this.requestRender(); }
       };
@@ -423,7 +606,7 @@ export class GarageOrbit3D {
       this.origin.x + horizontal * Math.sin(this.flyAzimuth),
       this.origin.y + this.flyRadius * Math.sin(this.flyElevation),
       this.origin.z + horizontal * Math.cos(this.flyAzimuth));
-    this.aimFlight(Math.atan(Math.tan(this.camera.fov * RAD / 2) / 3));
+    this.aimFlight(Math.atan(Math.tan(this.camera.fov * RAD / 2) * .5));
   }
 
   syncPixelRatio() {
@@ -440,8 +623,8 @@ export class GarageOrbit3D {
     this.flyAzimuth += seconds * 6 * RAD;
     const sunElevation = this.data?.sun?.elevation;
     const nightScale = Number.isFinite(sunElevation)
-      ? THREE.MathUtils.lerp(.60, 1, THREE.MathUtils.smoothstep(sunElevation, -6, 6)) : 1;
-    const targetElevation = (32 + 17 * Math.sin(this.flyElapsed * Math.PI * 2 / 100)) * RAD * nightScale * .85;
+      ? THREE.MathUtils.lerp(.60, .85, THREE.MathUtils.smoothstep(sunElevation, -6, 6)) : .85;
+    const targetElevation = (16 + 5 * Math.sin(this.flyElapsed * Math.PI * 2 / 100)) * RAD * nightScale * .85;
     const elevation = THREE.MathUtils.lerp(this.flyStartElevation, targetElevation, 1 - Math.exp(-this.flyElapsed / 3));
     this.flyElevation = elevation;
   }
@@ -467,9 +650,9 @@ export class GarageOrbit3D {
         requiredOffset = Math.max(0, sunPitch - focusPitch - Math.atan(tanV * top));
       }
     }
-    // Keep the garage at 2/3 height, with at most 70% for sun framing.
+    // Keep the garage at 75% height; the slab guard may raise it to prevent clipping.
     const tanV = Math.tan(this.camera.fov * RAD / 2);
-    const basePitchOffset = Math.atan(tanV / 3), maxPitchOffset = Math.atan(tanV * .4);
+    const basePitchOffset = Math.atan(tanV * .5), maxPitchOffset = basePitchOffset;
     this.flyPitchOffset = Math.min(maxPitchOffset, Math.max(basePitchOffset, requiredOffset, (this.flyPitchOffset || 0) * Math.exp(-seconds / 1.5)));
     this.aimFlight(this.flyPitchOffset);
   }
@@ -533,7 +716,10 @@ export class GarageOrbit3D {
         this.updatePanelReflection(weatherLive);
         this.updateGroundShadow(weatherLive);
         this.updateDaySky(weatherLive);
+        this.updateGroundSurface(weatherLive);
         this.updateSunAppearance(weatherLive);
+        this.applyAircraftVisibility();
+        this.aircraft.labels.material.uniforms.pixelRatio.value = this.renderer.getPixelRatio();
         this.renderer.render(this.scene, this.camera);
         this.updateShadowMarker();
         if (measureStart != null) {
@@ -588,7 +774,10 @@ export class GarageOrbit3D {
     try {
       playing = localStorage.getItem('pvGarageDemoRich.playing') !== 'false';
       measurement = localStorage.getItem('pvGarageDemoRich.measurement') === 'true';
+      this.aircraftEnabled = localStorage.getItem('pvGarageDemoRich.aircraft') !== 'false';
+      this.aircraftDestinationsEnabled = localStorage.getItem('pvGarageDemoRich.aircraftDestinations') !== 'false';
     } catch (_) {}
+    this.syncAircraftOptions();this.applyAircraftVisibility();
     this.setPlaying(playing);
     this.setMeasurement(measurement);
   }
@@ -728,7 +917,7 @@ export class GarageOrbit3D {
       this.renderer.setSize(width, height, false);
     }
     // The calendar detail row changes aspect ratio without ending its active preview.
-    if (!this.annualPreview?.running && (!this.cameraReady || Math.abs(oldAspect - this.camera.aspect) > 0.35)) {
+    if (!this.annualPreview?.running && !this.annualPreview?.loading && (!this.cameraReady || Math.abs(oldAspect - this.camera.aspect) > 0.35)) {
       const wasPlaying = this.playing;
       this.resetCamera();
       if (wasPlaying) this.setPlaying(true);
@@ -746,7 +935,7 @@ export class GarageOrbit3D {
     const vertical = THREE.MathUtils.degToRad(this.camera.fov);
     const horizontal = 2 * Math.atan(Math.tan(vertical / 2) * this.camera.aspect);
     let distance = (13.5 * this.skyRadius / RADIUS) / ((this.expanded ? 1.05 : 1.85) * Math.sin(Math.min(vertical, horizontal) / 2));
-    const direction = new THREE.Vector3(0.6, 0.28, 1).normalize();
+    const direction = new THREE.Vector3(0.6, 0.22, 1).normalize();
     if (this.expanded && this.neighborhood.visible && this.neighborMeshes.length) {
       const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), direction).normalize();
       const up = new THREE.Vector3().crossVectors(direction, right);
@@ -769,10 +958,11 @@ export class GarageOrbit3D {
     this.camera.far = Math.max(200, distance * 3);
     this.camera.updateProjectionMatrix();
     // Start compact view closer; retain the full-view reference for manual zoom.
-    if (!this.expanded) distance = Math.max(this.controls.minDistance, distance * 0.45);
+    if (!this.expanded) distance = Math.max(this.controls.minDistance, distance * 0.74);
     this.controls.target.copy(this.origin);
+    this.controls.target.y += distance * .12;
     this.camera.position.copy(this.origin).addScaledVector(direction, distance);
-    this.camera.lookAt(this.origin);
+    this.camera.lookAt(this.controls.target);
     this.applySkyRadius(this.zoomRadius());
     this.controls.update();
     this.cameraReady = true;
@@ -792,7 +982,9 @@ export class GarageOrbit3D {
     this.refreshPlanets();
     this.resizeObserver.unobserve(this.viewport);
     this.viewport = this.root.querySelector('.expanded-scene');
+    this.viewport.append(this.aircraftCredit);
     for (const node of [this.renderer.domElement, this.root.querySelector('.tools'), this.root.querySelector('.shadow-marker'), this.root.querySelector('.error'), this.metricsPanel, this.annualPreview.status]) this.viewport.append(node);
+    this.root.querySelector('.gx-controls').append(this.root.querySelector('.tools'));
     this.resizeObserver.observe(this.viewport);
     this.cameraReady = false;
     this.resize();
@@ -813,6 +1005,7 @@ export class GarageOrbit3D {
     this.resizeObserver?.unobserve(this.viewport);
     for (const node of [this.renderer.domElement, this.root.querySelector('.tools'), this.root.querySelector('.shadow-marker'), this.root.querySelector('.error'), this.metricsPanel, this.annualPreview.status]) this.root.prepend(node);
     this.viewport = this.host;
+    this.root.append(this.aircraftCredit);
     this.expanded = false;
     this.update(this.data);
     this.refreshPlanets();
@@ -832,6 +1025,33 @@ export class GarageOrbit3D {
     this.root.querySelector('.expand-view').focus();
   }
 
+  updateTimeline(t){
+    if(!t)return;
+    const find=sel=>this.root.querySelector('.gx-travel '+sel);
+    const input=this.root.querySelector('.gx-slider'), now=find('.gx-now');
+    if(!input.oninput) {
+      input.oninput=e=>{e.stopPropagation();this.onTravel?.(input.value)};
+      now.onclick=()=>this.onTravel?.(0);
+    }
+    input.value=String(t.step);
+    input.setAttribute('aria-valuetext',t.step?t.date+' '+t.clock+' UTC':'Start');
+    input.style.setProperty('--pos',(t.step/192*100)+'%');
+    find('.gx-now strong').textContent=t.clock;
+    find('.gx-now small').textContent=t.date+(t.step?' ↺':'');
+    now.disabled=!t.step;
+    now.title=t.step?'Return to start':'UTC';
+    find('.gx-temp strong').textContent=t.temp;
+    find('.gx-temp small').textContent=t.step||t.remote?'Forecast':'Outside';
+    find('.gx-pv span').textContent=t.remote?'UTC · 48 h':t.line?'PV · '+t.value:'No forecast';
+    find('.gx-pv b').textContent=t.peak?'Max. '+t.peak:'';
+    find('.gx-line').setAttribute('d',t.line);
+    find('.gx-fill').setAttribute('d',t.area);
+    find('.gx-cursor').setAttribute('d','M'+t.step+' 0V100');
+    const dot=find('i');
+    dot.hidden=t.marker==null;
+    dot.style.left=(t.step/192*100)+'%';
+    dot.style.top=(t.marker??100)+'%';
+  }
   updateExpandedDetails(data) {
     const key = JSON.stringify(data);
     if (key === this.displayKey) return;
@@ -843,6 +1063,9 @@ export class GarageOrbit3D {
     for (const [label, value, color] of data?.times || []) {
       const row = document.createElement('li');
       const name = document.createElement('span'); name.className = 'expanded-time-label'; name.textContent = label + ':';
+      name.dataset.caption=({SR:'Sunrise',SE:'Shade ends',SN:'Solar noon',SS:'Sunset',MR:'Moonrise',MN:'Moon transit',MS:'Moonset'})[label]||label;
+      row.title=label==='SE'?'Estimated end of full morning shade':name.dataset.caption;
+      name.setAttribute('aria-label',row.title);
       const number = document.createElement('span'); number.className = 'expanded-time'; number.textContent = value; number.style.color = color;
       row.append(name, number); times.append(row);
     }
@@ -1137,34 +1360,47 @@ export class GarageOrbit3D {
       if (!material || amount===this.pvReflections[side]) continue;
       this.pvReflections[side]=amount;
       // Two fixed glass batches reuse the scene light; only one additional draw call.
-      // Lift medium output visibly without changing the watt scale or its smoothing.
       // Both roofs stay nearly matte at low output; join the existing curve at1000W.
       const lowPower=THREE.MathUtils.smoothstep(amount,0,1/3);
       const shine=.85*Math.sqrt(amount)*lowPower;
-      material.roughness=.8-.64*shine;
-      material.metalness=.12+.22*shine;
-      material.color.setHex(0x142a3a).lerp(new THREE.Color(0x9bccdf),shine*.54);
+      // Reduce gloss separately from the broad color lift; preserve the power response.
+      const reflection=shine*.7;
+      const lift=shine*.6;
+      material.roughness=.8-.64*reflection;
+      material.metalness=.12+.22*reflection;
+      material.color.setHex(0x142a3a).lerp(new THREE.Color(0x9bccdf),lift*.54);
       material.emissive.setHex(0x92c8e8);
-      material.emissiveIntensity=.12*shine;
+      material.emissiveIntensity=.12*lift;
     }
+  }
+
+  updateGroundSurface(live) {
+    const elevation=this.data?.sun?.elevation;
+    this.groundSurface.visible=!!(live&&this.flightFloor?.length&&Number.isFinite(elevation));
+    if(!this.groundSurface.visible)return;
+    const day=garageDaylight(elevation);
+    if(day===this.groundSurfaceDay)return;
+    this.groundSurfaceDay=day;
+    this.groundSurface.material.uniforms.color.value.setHex(0x101c18).lerp(this.groundDayColor,day);
   }
 
   updateDaySky(live) {
     const weather=this.data?.weather,elevation=this.data?.sun?.elevation;
-    const day=live&&Number.isFinite(elevation)?THREE.MathUtils.smoothstep(elevation,0,12):0;
-    const condition=weather?.condition;
+    const day=live&&Number.isFinite(elevation)?garageDaylight(elevation):0;
+    const condition=weather?.cloudCondition||weather?.condition;
+    this.daySky.material.uniforms.overcast.value=live&&condition==='overcast'?1:0;
     let tint=0x596d7a,zenith=0x2c414e;
     if(weather?.fog||condition==='fog'){tint=0x849096;zenith=0x3b454d;}
-    else if(condition==='lightning'||condition==='lightning-rainy'){tint=0x26323f;zenith=0x14202c;}
-    else if(condition==='pouring'){tint=0x3c4854;zenith=0x202b35;}
-    else if(condition==='snowy'||condition==='snowy-rainy'){tint=0x87949d;zenith=0x444e58;}
-    else if(weather?.rain||condition==='rainy'){tint=0x4b5966;zenith=0x25313b;}
-    else if(condition==='cloudy'){tint=0x687784;zenith=0x35414c;}
+    else if(weather?.condition==='lightning'||weather?.condition==='lightning-rainy'){tint=0x26323f;zenith=0x14202c;}
+    else if(weather?.condition==='pouring'){tint=0x3c4854;zenith=0x202b35;}
+    else if(weather?.condition==='snowy'||weather?.condition==='snowy-rainy'){tint=0x87949d;zenith=0x444e58;}
+    else if(weather?.rain||weather?.condition==='rainy'){tint=0x4b5966;zenith=0x25313b;}
+    else if(condition==='overcast'){tint=0x79838b;zenith=0x596570;}
+    else if(condition==='cloudy'){tint=0x71808d;zenith=0x41617b;}
     else if(condition==='partlycloudy'){tint=0x607581;zenith=0x345772;}
     else if(condition==='sunny'||condition==='clear-night'){tint=0x55758b;zenith=0x376c98;}
-    const clear=!weather?.fog&&!weather?.rain&&['sunny','clear-night','partlycloudy'].includes(condition);
-    const twilight=live&&clear&&Number.isFinite(elevation)
-      ? THREE.MathUtils.smoothstep(elevation,-6,0)*(1-THREE.MathUtils.smoothstep(elevation,0,6)):0;
+    const twilight=live&&Number.isFinite(elevation)
+      ? THREE.MathUtils.smoothstep(elevation,-6,0)*(1-THREE.MathUtils.smoothstep(elevation,0,6))*twilightWeatherWeight(weather):0;
     const light=Math.max(day,.75*twilight);
     const normalDay=!weather?.fog&&!weather?.rain&&['sunny','clear-night','partlycloudy','cloudy'].includes(condition);
     const green=live&&normalDay&&Number.isFinite(elevation)?.72*THREE.MathUtils.smoothstep(elevation,6,12):0;
@@ -1186,6 +1422,14 @@ export class GarageOrbit3D {
       if(Number.isFinite(this.skyFloorPoint.y))floor=Math.min(floor,this.skyFloorPoint.y);
     }
     this.daySky.material.uniforms.floorY.value=THREE.MathUtils.clamp(floor,-1,1);
+    // Anchor twilight to the visible far-ground fade, not the slab hidden by the ground.
+    const view=this.camera.matrixWorld.elements,horizontal=Math.hypot(view[8],view[10]);
+    let duskFloor=floor;
+    if(horizontal>1e-6){
+      this.skyFloorPoint.set(-view[8]/horizontal*24,-.13,-view[10]/horizontal*24).project(this.camera);
+      if(Number.isFinite(this.skyFloorPoint.y))duskFloor=Math.max(floor,this.skyFloorPoint.y-.22);
+    }
+    this.daySky.material.uniforms.duskFloorY.value=THREE.MathUtils.clamp(duskFloor,-1,.55);
   }
 
   updateSunAppearance(live) {
@@ -1292,6 +1536,20 @@ export class GarageOrbit3D {
       new THREE.MeshBasicMaterial({ color: 0x67b981, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false })
     );
     tint.name = 'horizon-tint';
+    // The horizon is at panel-center height, not ground level. Keep its tint
+    // outside the garage footprint in world space, including during sky zoom.
+    const clearRadius = Math.hypot(this.model.width + 1, this.model.length + 1) / 2 + 0.05;
+    tint.userData.garageClearRadius = clearRadius;
+    tint.material.onBeforeCompile = shader => {
+      shader.uniforms.garageClearRadius = { value: clearRadius };
+      shader.vertexShader = 'varying vec3 vGarageHorizonWorld;\n' + shader.vertexShader;
+      shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
+        '#include <project_vertex>\nvGarageHorizonWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = 'varying vec3 vGarageHorizonWorld;\nuniform float garageClearRadius;\n' + shader.fragmentShader;
+      shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>',
+        '#include <clipping_planes_fragment>\nif (length(vGarageHorizonWorld.xz) < garageClearRadius) discard;');
+    };
+    tint.material.customProgramCacheKey = () => 'garage-horizon-mask-v1';
     // Draw the translucent base before the other transparent objects, without masking paths below it.
     tint.renderOrder = -1;
     this.horizon.add(tint);
@@ -1490,6 +1748,8 @@ export class GarageOrbit3D {
     const material = dashed
       ? new THREE.LineDashedMaterial({ color, dashSize: 0.19, gapSize: 0.13, transparent: opacity < 1, opacity })
       : new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity });
+    // Guide lines should respect buildings, but never punch holes in a sky marker.
+    material.depthWrite = false;
     const line = new THREE.Line(geometry, material);
     if (dashed) line.computeLineDistances();
     parent.add(line);
@@ -1539,7 +1799,7 @@ export class GarageOrbit3D {
           // Mesh-based lines support subpixel widths, unlike native WebGL lines.
           const geometry = new LineGeometry().setPositions(run.flatMap(point => point.toArray()));
           const material = new LineMaterial({ color, linewidth: body==='moon'?.35:.5, dashed: true,
-            transparent:body==='moon', opacity:body==='moon'?.4:1,
+            transparent:body==='moon', opacity:body==='moon'?.4:1, depthWrite:false,
             dashSize: 0.19, gapSize: 0.13, alphaToCoverage: true });
           const line = new Line2(geometry, material);
           line.name = 'night-trajectory';
@@ -1577,7 +1837,7 @@ export class GarageOrbit3D {
       const body = event.label.startsWith('M') ? 'moon' : 'sun';
       const point = skyVector(event.azimuth, event.elevation, this.skyRadius * this.orbitScale(body)).add(this.origin);
       const color = event.label.startsWith('M') ? MOON : SUN;
-      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), new THREE.MeshBasicMaterial({ color }));
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), new THREE.MeshBasicMaterial({ color, depthWrite: false }));
       dot.userData.body = body;
       dot.position.copy(point); this.paths.add(dot);
       const text = this.label(event.label, color === SUN ? '#ffff00' : '#58bcff', 0.85);
@@ -1587,35 +1847,47 @@ export class GarageOrbit3D {
     }
   }
 
-  moonTexture(icon) {
-    if (this._moonTexture?.icon === icon) return this._moonTexture;
-    this._moonTexture?.texture.dispose();
-    const entry = { icon, ready: false, texture: null };
-    this._moonTexture = entry;
-    entry.texture = new THREE.TextureLoader().load(icon, () => {
-      // A position update may have replaced the sprite while this image loaded.
-      if (this.disposed || this._moonTexture !== entry) return;
-      // Rasterize the unchanged SVG before upload: direct SVG WebGL uploads fail on some browsers.
+  moonMarker(lightPath) {
+    if (!this._moonSprite) {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 128;
-      canvas.getContext('2d').drawImage(entry.texture.image, 0, 0, 128, 128);
-      entry.texture.image = canvas;
-      entry.texture.needsUpdate = true;
-      entry.ready = true;
-      if (this._moonIconActive && this._moonBall) this._moonBall.visible = false;
-      if (this._moonIconActive && this._moonSprite) this._moonSprite.visible = true;
-      this.requestRender();
-    }, undefined, () => {
-      if (this.disposed || this._moonTexture !== entry) return;
-      entry.texture.dispose();
-      this._moonTexture = null;
-      this.currentKey = undefined;
-      if (this._moonIconActive && this._moonBall) this._moonBall.visible = true;
-      if (this._moonSprite) this._moonSprite.visible = false;
-      this.requestRender();
-    });
-    entry.texture.colorSpace = THREE.SRGBColorSpace;
-    return entry;
+      const map = new THREE.CanvasTexture(canvas);
+      map.colorSpace = THREE.SRGBColorSpace;
+      const material = new THREE.SpriteMaterial({ map, transparent: true, depthTest: true, depthWrite: false });
+      const sprite = this.skyMarker(material, SKY_MARKER_DIAMETER * MOON_MARKER_SCALE, SKY_MARKER_MIN_PIXELS * MOON_MARKER_SCALE);
+      sprite.name = 'moon-phase';
+      sprite.userData.skyScaled = true;
+      sprite.renderOrder = 1;
+      this._moonSprite = sprite;
+      this.current.add(sprite);
+    }
+    const sprite = this._moonSprite;
+    if (sprite.userData.lightPath !== lightPath) {
+      const map = sprite.material.map;
+      const ctx = map.image.getContext('2d');
+      ctx.clearRect(0, 0, 128, 128);
+      ctx.save();
+      ctx.translate(64, 64);
+      ctx.scale(59, 59);
+      ctx.beginPath();
+      ctx.arc(0, 0, 1, 0, 2 * Math.PI);
+      ctx.fillStyle = '#344553';
+      ctx.fill();
+      if (lightPath) {
+        const light = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        light.addColorStop(0, '#fff3d4');
+        light.addColorStop(1, '#ffdc94');
+        ctx.fillStyle = light;
+        ctx.fill(new Path2D(lightPath));
+      }
+      ctx.strokeStyle = 'rgba(217,234,255,0.38)';
+      ctx.lineWidth = 0.046;
+      ctx.stroke();
+      ctx.restore();
+      sprite.userData.lightPath = lightPath;
+      map.needsUpdate = true;
+    }
+    return sprite;
   }
 
   skyMarker(material, diameter, minimumPixels) {
@@ -1673,21 +1945,17 @@ export class GarageOrbit3D {
   makeCurrent(data) {
     // Keep GPU resources across position updates. Inactive branches remain hidden for reuse.
     for (const object of this.current.children) object.visible = false;
-    this._moonIconActive = false;
     this.shadowState = data.sun.elevation > 0 && data.sun.shadowLevel > 0
       ? { point: skyVector(data.sun.azimuth, data.sun.elevation, this.skyRadius).add(this.origin), level: data.sun.shadowLevel, color: data.sun.shadowColor }
       : null;
-    for (const [name, body, color] of [['Sonne', data.sun, SUN], ['Mond', data.moon, MOON]]) {
+    for (const [name, body, color] of [['Sun', data.sun, SUN], ['Moon', data.moon, MOON]]) {
       if (!Number.isFinite(body.azimuth) || !Number.isFinite(body.elevation)) continue;
-      const point = skyVector(body.azimuth, body.elevation, this.skyRadius * this.orbitScale(name === 'Mond' ? 'moon' : 'sun')).add(this.origin);
-      let ball;
-      if (name === 'Mond') {
-        if (!this._moonBall) {
-          this._moonBall = new THREE.Mesh(new THREE.SphereGeometry(0.29 * MOON_MARKER_SCALE, 20, 14), new THREE.MeshBasicMaterial({ color: 0xc6dafa }));
-          this._moonBall.userData.skyScaled = true;
-          this.current.add(this._moonBall);
-        }
-        ball = this._moonBall; ball.position.copy(point); ball.visible = true;
+      const point = skyVector(body.azimuth, body.elevation, this.skyRadius * this.orbitScale(name === 'Moon' ? 'moon' : 'sun')).add(this.origin);
+      if (name === 'Moon') {
+        const moon = this.moonMarker(body.lightPath ?? '');
+        moon.position.copy(point);
+        moon.material.opacity = 1 - .75 * THREE.MathUtils.smoothstep(-body.elevation, 0, 6);
+        moon.visible = true;
       } else {
         const above = body.elevation >= 0;
         if (!this._sunMarker || this._sunAbove !== above) {
@@ -1705,41 +1973,7 @@ export class GarageOrbit3D {
         }
         this._sunMarker.position.copy(point); this._sunMarker.visible = true;
       }
-      if (name === 'Mond' && body.icon) {
-        this._moonIconActive = true;
-        const entry = this.moonTexture(body.icon);
-        if (!this._moonRim) {
-          const disc = document.createElement('canvas');
-          disc.width = disc.height = 64;
-          const ctx = disc.getContext('2d');
-          ctx.beginPath(); ctx.arc(32, 32, 28, 0, Math.PI * 2);
-          ctx.fillStyle = '#101820'; ctx.fill();
-          ctx.strokeStyle = '#000000'; ctx.lineWidth = 7; ctx.stroke();
-          ctx.strokeStyle = '#d9efff'; ctx.lineWidth = 3; ctx.stroke();
-          const rimTexture = new THREE.CanvasTexture(disc);
-          rimTexture.colorSpace = THREE.SRGBColorSpace;
-          const rim = this.skyMarker(new THREE.SpriteMaterial({ map: rimTexture, transparent: true, depthTest: true, depthWrite: false }), SKY_MARKER_DIAMETER * MOON_MARKER_SCALE, SKY_MARKER_MIN_PIXELS * MOON_MARKER_SCALE);
-          rim.name = 'moon-contrast-rim';
-          rim.userData.skyScaled = true;
-          this._moonRim = rim;
-          this.current.add(rim);
-          const sprite = this.skyMarker(new THREE.SpriteMaterial({ map: entry.texture, transparent: true, depthTest: true, depthWrite: false }), SKY_MARKER_DIAMETER * 0.85 * MOON_MARKER_SCALE, SKY_MARKER_MIN_PIXELS * 0.85 * MOON_MARKER_SCALE);
-          sprite.name = 'moon-phase';
-          this._moonSprite = sprite;
-          sprite.userData.skyScaled = true;
-          this.current.add(sprite);
-        }
-        const sprite = this._moonSprite;
-        if (sprite.material.map !== entry.texture) {
-          sprite.material.map = entry.texture;
-          sprite.material.needsUpdate = true;
-        }
-        this._moonRim.position.copy(point); this._moonRim.visible = true;
-        ball.visible = !entry.ready;
-        sprite.visible = entry.ready;
-        sprite.position.copy(point);
-      }
-      if (name === 'Sonne' && body.elevation > 0) {
+      if (name === 'Sun' && body.elevation > 0) {
         this.sunlightLine(this.origin, skyVector(body.azimuth, body.elevation, 1), this.skyRadius);
       } else this.currentLine(name + '-radius', [this.origin, point], color, 0.75);
       this.currentLine(name + '-height', [point, new THREE.Vector3(point.x, this.origin.y, point.z)], color, 0.35);
@@ -1762,21 +1996,29 @@ export class GarageOrbit3D {
     const dom = this.shadowDom;
     const state = this.shadowState;
     if (!state || !this.renderWidth || !this.renderHeight) return this.setShadowVisible(false);
-    this.shadowOcclusionRay ||= new THREE.Raycaster();
-    const toSun = state.point.clone().sub(this.camera.position);
-    this.shadowOcclusionRay.set(this.camera.position, toSun.clone().normalize());
-    this.shadowOcclusionRay.far = toSun.length();
-    if (this.shadowOcclusionRay.intersectObject(this.building, true).length) return this.setShadowVisible(false);
-    const p = state.point.clone().project(this.camera);
+    const scratch = this.shadowMarkerScratch ||= {
+      projected: new THREE.Vector3(), direction: new THREE.Vector3(),
+      origin: new THREE.Vector3(), edge: new THREE.Vector3(), right: new THREE.Vector3(), hits: []
+    };
+    const p = scratch.projected.copy(state.point).project(this.camera);
+    // An offscreen marker cannot be shown, so skip the recursive building raycast.
     if (![p.x, p.y, p.z].every(Number.isFinite) || p.z < -1 || p.z > 1 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1) return this.setShadowVisible(false);
-    const o = this.origin.clone().project(this.camera);
+    this.shadowOcclusionRay ||= new THREE.Raycaster();
+    const toSun = scratch.direction.copy(state.point).sub(this.camera.position);
+    this.shadowOcclusionRay.far = toSun.length();
+    this.shadowOcclusionRay.set(this.camera.position, toSun.normalize());
+    scratch.hits.length = 0;
+    const blocked = this.shadowOcclusionRay.intersectObject(this.building, true, scratch.hits).length > 0;
+    scratch.hits.length = 0;
+    if (blocked) return this.setShadowVisible(false);
+    const o = scratch.origin.copy(this.origin).project(this.camera);
     const width = this.renderWidth, height = this.renderHeight;
     const dx = (o.x - p.x) * width, dy = -(o.y - p.y) * height;
     const length = Math.hypot(dx, dy);
     const ux = length > 0.01 ? dx / length : 0, uy = length > 0.01 ? dy / length : 1;
     // Screen-space tangent keeps the bar visible at the inner edge while rotating.
     const sunRadius = (this.current.getObjectByName('sun-marker')?.scale.x || 0.9) * 0.4;
-    const edge = state.point.clone().addScaledVector(new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0), sunRadius).project(this.camera);
+    const edge = scratch.edge.copy(state.point).addScaledVector(scratch.right.setFromMatrixColumn(this.camera.matrixWorld, 0), sunRadius).project(this.camera);
     const radius = Math.abs(edge.x - p.x) * width / 2;
     const cx = (p.x + 1) * width / 2 + ux * (radius + 4);
     const cy = (1 - p.y) * height / 2 + uy * (radius + 4);
@@ -1916,7 +2158,7 @@ export class GarageOrbit3D {
       for (const body of data.bodies) {
         if (!selected(body.id) || !Number.isFinite(body.azimuth) || !Number.isFinite(body.elevation) || (!fullOrbit && body.elevation <= 0)) continue;
         const point = skyVector(body.azimuth, body.elevation, this.skyRadius * this.orbitScale(body.id)).add(this.origin);
-        const marker = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), new THREE.MeshBasicMaterial({ color: body.color }));
+        const marker = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), new THREE.MeshBasicMaterial({ color: body.color, depthWrite: false }));
         marker.name = 'planet-marker'; marker.userData.planet = body.id;
         marker.position.copy(point); this.planetCurrent.add(marker);
         const label = this.label(body.label, body.color, 0.6);
@@ -1929,9 +2171,38 @@ export class GarageOrbit3D {
     }
   }
 
+  syncAircraftOptions() {
+    const plane = this.root.querySelector('[data-aircraft-setting="aircraft"]');
+    const destination = this.root.querySelector('[data-aircraft-setting="aircraftDestinations"]');
+    if (plane) plane.checked = this.aircraftEnabled;
+    if (destination) { destination.checked = this.aircraftDestinationsEnabled;destination.disabled = !this.aircraftEnabled; }
+  }
+
+  applyAircraftVisibility() {
+    if (!this.aircraft) return;
+    this.aircraft.group.visible = this.aircraftEnabled && this.aircraft.hasData && !this.annualPreview?.running;
+    this.aircraft.labels.visible = this.aircraftDestinationsEnabled;
+    if (this.aircraftCredit) this.aircraftCredit.hidden = !this.aircraftEnabled || !this.data?.aircraftLocation || !!this.annualPreview?.running;
+  }
+
+  setAircraft(payload, location) {
+    if (this.disposed || !this.origin) return;
+    if (this.data) { this.data.aircraft = payload; this.data.aircraftLocation = location; }
+    this.aircraft.update(payload, location, this.origin);
+    this.applyAircraftVisibility();
+    this.requestRender();
+  }
+
   update(data) {
     if (this.disposed) return;
     if (this.annualPreview?.deferUpdate(data)) return;
+    const garageShape = model => {
+      const {surroundings, ...garage} = model || {};
+      return JSON.stringify(garage);
+    };
+    // Location only hides/restores neighbors; it must not refit the user's camera.
+    const preserveView = this.cameraReady && this.data?.location?.id && data.location?.id &&
+      this.data.location.id !== data.location.id && garageShape(this.data.model) === garageShape(data.model);
     this.data = data;
     if (data.location?.id && this.annualPreview) {
       this.annualPreview.locationId = data.location.id;
@@ -1939,6 +2210,7 @@ export class GarageOrbit3D {
     }
     const previousRadius = this.skyRadius;
     this.updateExpandedDetails(data.display);
+    this.updateTimeline(data.timeline);
     const geometryKey = JSON.stringify(data.model);
     const geometryChanged = this.geometryKey !== geometryKey;
     if (geometryChanged) {
@@ -1947,12 +2219,13 @@ export class GarageOrbit3D {
       this.weather?.place(data.model);
       this.weather?.atmosphere.stars.position.copy(this.origin);
       this.weather?.atmosphere.starLines.position.copy(this.origin);
-      this.cameraReady = false;
+      if (!preserveView) this.cameraReady = false;
     }
     const housesChanged = this.refreshNeighborhood();
-    this.fullOrbitRadius = this.orbitRadius();
     const radiusModeChanged = this.radiusMode !== !!this.expanded;
-    if (geometryChanged || radiusModeChanged || !this.skyRadius) {
+    if ((!preserveView && geometryChanged) || radiusModeChanged || !this.fullOrbitRadius)
+      this.fullOrbitRadius = this.orbitRadius();
+    if ((!preserveView && geometryChanged) || radiusModeChanged || !this.skyRadius) {
       this.skyRadius = this.fullOrbitRadius;
       this.zoomTimestamp = undefined;
     }
@@ -1965,7 +2238,7 @@ export class GarageOrbit3D {
       this.makePaths(data);
     }
     const currentKey = JSON.stringify([data.sun.azimuth, data.sun.elevation, data.sun.shadowLevel, data.sun.shadowColor,
-      data.moon.azimuth, data.moon.elevation, data.moon.icon]);
+      data.moon.azimuth, data.moon.elevation, data.moon.lightPath]);
     const currentChanged = projectionChanged || geometryChanged || this.currentKey !== currentKey;
     if (currentChanged) {
       this.makeCurrent(data);
@@ -1980,6 +2253,7 @@ export class GarageOrbit3D {
     const oldPlanetTrackKey = this.planetTrackKey, oldPlanetCurrentKey = this.planetCurrentKey;
     if (geometryChanged || projectionChanged) this.planetTrackKey = this.planetCurrentKey = undefined;
     this.refreshPlanets();
+    this.setAircraft(data.aircraft, data.aircraftLocation);
     this.resize();
     if (!this.browserSettingsRestored) {
       this.browserSettingsRestored = true;
@@ -1992,6 +2266,10 @@ export class GarageOrbit3D {
     this.releaseBackground?.();
     this.releaseBackground = null;
     this.disposed = true;
+    this.weatherObserver?.disconnect();
+    this.weather?.dispose();
+    this.aircraft?.dispose();
+    this.aircraftCredit?.remove();
     this.annualPreview?.dispose();
     this.closeOptions();
     this.setMeasurement(false);
@@ -2005,10 +2283,7 @@ export class GarageOrbit3D {
     if (this.renderer) {
       this.renderer.domElement.removeEventListener('webglcontextlost', this.onLost);
       this.renderer.domElement.removeEventListener('keydown', this.onKey);
-      release(this.scene, this._moonTexture?.texture);
-      this._moonTexture?.texture.dispose();
-      this._moonTexture = null;
-      this._moonBall = null;
+      release(this.scene);
       this._moonSprite = null;
       this.renderer.dispose();
       this.renderer.forceContextLoss();
