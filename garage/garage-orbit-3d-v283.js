@@ -1,3 +1,4 @@
+import './forecast-plot.js?v=20261219a';
 import * as THREE from './three-r180.module.min.js';
 import { makeShadowReceiver, projectHouseShadow } from './garage-surface-shadow-v1.js';
 import { ESTIMATED_NEIGHBORS } from './garage-pv-shade-v1.js';
@@ -175,9 +176,8 @@ export class GarageOrbit3D {
       .gx-pv,.gx-scale{display:flex;align-items:baseline;justify-content:space-between;font-variant-numeric:tabular-nums}
       .gx-pv span{color:#ffcb6e;font-weight:bold}
       .gx-pv b{font-weight:400}
-      .gx-plot{position:relative;height:45px;margin:6px 7px 0;border-bottom:1px solid #35505e;background:linear-gradient(90deg,#96cde225 1px,transparent 1px) 0 0/25% 100%}
-      .gx-plot svg{width:100%;height:100%;display:block;overflow:visible}
-      .gx-plot i{position:absolute;transform:translate(-50%,-50%);border-radius:50%;width:7px;height:7px;background:#fff0aa;box-shadow:0 0 8px #f6a82f}
+      .tools .helios-view{grid-column:1;order:12;display:grid;place-items:center}
+      .gx-forecast.off .gx-pv{display:none}
       .expanded-layout:has(.year-running) .gx-slider{display:none}
       .gx-slider{display:block;justify-self:center;box-sizing:border-box;min-width:0;width:calc(100% - 28px);height:30px;padding:0;margin:0;cursor:pointer;appearance:none;-webkit-appearance:none;background:transparent;touch-action:none}
       .gx-slider:focus-visible{outline:1px solid #42d8fa;border-radius:6px;outline-offset:-1px}
@@ -248,14 +248,7 @@ export class GarageOrbit3D {
         <button class="gx-now" type="button" title="Return to start"><strong></strong><small></small></button>
         <div class="gx-forecast">
           <div class="gx-pv"><span></span><b></b></div>
-          <div class="gx-plot">
-            <svg viewBox="0 0 192 100" preserveAspectRatio="none" aria-hidden="true">
-              <defs><linearGradient id="gx-gold" x2="0" y2="1"><stop stop-color="#ffbf51" stop-opacity=".48"/><stop offset="1" stop-color="#ff9935" stop-opacity=".035"/></linearGradient></defs>
-              <path class="gx-fill" fill="url(#gx-gold)"/><path class="gx-line" fill="none" stroke="#ffc658" stroke-width="1.8" vector-effect="non-scaling-stroke"/>
-              <path class="gx-cursor" stroke="#60e9ff" stroke-width="1" vector-effect="non-scaling-stroke"/>
-            </svg>
-            <i></i>
-          </div>
+          <garage-forecast-plot role="img"></garage-forecast-plot>
           <div class="gx-scale" aria-hidden="true"><span>Start</span><span>+12 h</span><span>+24 h</span><span>+36 h</span><span>+48 h</span></div>
         </div>
         <div class="gx-temp"><div><strong></strong> °C</div><small></small></div>
@@ -295,6 +288,22 @@ export class GarageOrbit3D {
     options.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18M8 3v6M16 9v6M10 15v6"/></svg>';
     options.onclick = () => this.openOptions();
     tools.append(options);
+    this.heliosEnabled = true;
+    const key = 'pvGarageDemoRich.helios';
+    try { this.heliosEnabled = localStorage.getItem(key) !== 'false'; } catch (_) {}
+    const helios = document.createElement('button');
+    helios.className = 'helios-view';
+    helios.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v16h18M5 16c3 0 3-10 7-10s4 10 9 10"/></svg>';
+    helios.setAttribute('aria-label','Helios');
+    helios.title = 'Helios: show or hide the simulated PV forecast';
+    helios.setAttribute('aria-pressed', String(this.heliosEnabled));
+    helios.onclick = () => {
+      this.heliosEnabled = !this.heliosEnabled;
+      helios.setAttribute('aria-pressed', String(this.heliosEnabled));
+      try { localStorage.setItem(key, String(this.heliosEnabled)); } catch (_) {}
+      this.updateTimeline(this.data?.timeline);
+    };
+    tools.append(helios);
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.lightningEnabled = true;
     try { this.lightningEnabled = localStorage.getItem('pvGarageDemoRich.lightning') !== 'false'; } catch (_) {}
@@ -1044,13 +1053,9 @@ export class GarageOrbit3D {
     find('.gx-temp small').textContent=t.step||t.remote?'Forecast':'Outside';
     find('.gx-pv span').textContent=t.remote?'UTC · 48 h':t.line?'PV · '+t.value:'No forecast';
     find('.gx-pv b').textContent=t.peak?'Max. '+t.peak:'';
-    find('.gx-line').setAttribute('d',t.line);
-    find('.gx-fill').setAttribute('d',t.area);
-    find('.gx-cursor').setAttribute('d','M'+t.step+' 0V100');
-    const dot=find('i');
-    dot.hidden=t.marker==null;
-    dot.style.left=(t.step/192*100)+'%';
-    dot.style.top=(t.marker??100)+'%';
+    find('.gx-forecast').classList.toggle('off',!this.heliosEnabled);
+    find('garage-forecast-plot').update(t,this.heliosEnabled);
+    this.compactPlot?.update(t,this.heliosEnabled);
   }
   updateExpandedDetails(data) {
     const key = JSON.stringify(data);
