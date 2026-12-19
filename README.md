@@ -9,8 +9,10 @@
   from the bottom in proportion to shaded area, not the exact shadow shape.
   **S** shows that percentage during daylight. The side bars compare simulated
   power with the remaining potential, allowing for diffuse light.
-- **Time travel:** scrub up to 48 hours ahead in 15-minute steps. Expand the
-  garage for a PV forecast graph, time cursor and temperature. Return with
+- **Time travel:** scrub up to 48 hours ahead in 15-minute steps. Use Helios
+  below the right-hand controls to toggle the simulated PV curve in both views.
+  The kW scale follows the forecast peak; the curve dims at night. The browser
+  remembers the setting. Expand the garage for temperature and peak power. Return with
   Reset or the clock. Seeking recomputes sample energy using the chosen weather.
 - **Night sky:** 522 catalog stars, eight line figures, improved twilight,
   a phase-correct moon and clearer paths. Try **Garage at night**.

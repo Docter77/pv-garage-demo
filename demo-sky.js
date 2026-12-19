@@ -40,12 +40,13 @@ export function solarSample(time,location,buildings,weather){
 export function forecast(anchor,location,buildings,weather){
  const samples=Array.from({length:193},(_,i)=>solarSample(anchor+i*900000,location,buildings,weather));
  const peak=Math.max(...samples.map(s=>s.total));
- const ys=samples.map(s=>98-96*s.total/Math.max(peak,1));
+ const scale=peak<=1000?1000:Math.ceil(peak/2000)*2000;
+ const ys=samples.map(s=>98-96*s.total/scale);
  const line=ys.map((y,i)=>(i?'L':'M')+i+' '+y.toFixed(2)).join('');
  return step=>{
   const sample=samples[step],date=new Date(sample.time).toISOString();
   return {sample,timeline:{step,date:date.slice(5,10),clock:date.slice(11,16),
-   temp:Math.round(9+sample.el*.2)+'',line,area:line+'L192 100H0Z',
+   temp:Math.round(9+sample.el*.2)+'',line,scale,night:sample.el<=0,area:line+'L192 98H0Z',
    marker:ys[step],peak:(peak/1000).toFixed(1)+' kW',value:(sample.total/1000).toFixed(1)+' kW'}};
  };
 }

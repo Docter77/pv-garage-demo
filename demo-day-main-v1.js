@@ -1,9 +1,9 @@
 import './pv-flow-lite-card.js?v=20261218a';
-import './garage-sun-moon-demo.js?v=20261218a';
+import './garage-sun-moon-demo.js?v=20261219a';
 import {advanceDay,initialValues,dailyKeys} from './demo-day-model-v1.js?v=20261218a';
 import {garageBackgroundPaused} from './garage-render-pause.js?v=1';
 import {demoWeather} from './demo-weather.js?v=20261218a';
-import {solarSample} from './demo-sky.js';
+import {solarSample} from './demo-sky.js?v=20261219a';
 
 const $=id=>document.getElementById(id);
 const card=document.querySelector('pv-flow-lite-card'),garage=document.querySelector('garage-sun-moon-demo');
